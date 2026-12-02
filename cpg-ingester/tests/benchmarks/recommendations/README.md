@@ -283,3 +283,31 @@ tradeoffs, including latency. `--critical-regression` blocks promotion.
 Select `inconclusive` if evidence is insufficient, and `no-gain` if the paired
 evidence supports keeping the baseline. This recommendation does not change
 the application prompt.
+
+### Frozen case and evaluator compatibility
+
+The thin command defaults to evaluator `1.0.0` for existing callers. Select
+`--evaluator-version 1.1.0` on both `run` and `replay-case` for case schema
+`1.1.0`. The evaluator rejects incompatible schemas before prompt lookup or
+provider construction. Validity-only cases belong in an excluded inventory,
+not the scored execution manifest.
+
+Case 1.1 adds independently evidenced grading context and an annotation
+convention version. Evaluator 1.1 retains all strict 1.0 measurements and adds
+separate effective-grading agreement, unresolved/missing counts, and coverage.
+It resolves an omitted grading system only from the independently supplied
+context; it never borrows a default from the golden. Known expected items from
+failed executions reduce coverage. Unknown expected denominators remain
+explicit rather than becoming perfect scores. Mixed score versions are rejected.
+These are diagnostics, not a clinical approval or a replacement for source review.
+
+Recommendation bundle contract versions and evaluation schema versions are
+independent. Archived contract 1.0 goldens remain usable without rewriting their
+bytes. A new execution records the current evaluator code digest; historical
+runs retain their original code identities, scores and receipts. Replaying old
+outputs is not new model inference or fresh validation.
+
+Persistence retains finite numeric `token_precision`, `token_recall`, and
+`token_f1` ratios. The shared redactor continues to remove credential strings
+and other token fields. Historical exports that already redacted these pair
+scores stay unchanged; reconstructed values must be labeled as recomputed.

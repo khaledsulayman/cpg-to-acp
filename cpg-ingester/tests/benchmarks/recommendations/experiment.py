@@ -20,14 +20,26 @@ from prompt_eval.storage import LocalStore
 from .dataset import load_case
 from .extractor_eval import ExtractorAdapter, normalize_extractor_rows
 from .scoring import score
+from .scoring_v1_1 import score_v1_1
 
 STAGE = "recommendation-extractor"
 
 
 @traced
-def replay_case(ref, case_root, rows):
+def replay_case(ref, case_root, rows, *, evaluator_version="1.0.0"):
     case = load_case(ref, case_root)
-    return score(case, normalize_extractor_rows(case, rows))
+    return select_scorer(evaluator_version, case)(
+        case, normalize_extractor_rows(case, rows)
+    )
+
+
+@traced
+def select_scorer(version, case):
+    if version not in ("1.0.0", "1.1.0"):
+        raise ValueError("Unsupported recommendation evaluator version")
+    if case.schema_version == "1.1.0" and version != "1.1.0":
+        raise ValueError("Case schema 1.1.0 requires evaluator version 1.1.0")
+    return score_v1_1 if version == "1.1.0" else score
 
 
 @traced
@@ -39,6 +51,9 @@ def run(args):
     case_root = args.dataset.parent / dataset["case_root"]
     for ref in refs:
         case = load_case(ref, case_root, require_reviewed=True)
+        select_scorer(args.evaluator_version, case)
+        if ref.split == "validity-only":
+            raise ValueError("Validity-only cases must be excluded from scored runs")
         if case.dataset_version != dataset["version"]:
             raise ValueError("Case dataset version differs from manifest")
 
@@ -58,7 +73,7 @@ def run(args):
         name=STAGE,
         configuration={"version": "1", "digest": digest(dataset)},
         evaluator={
-            "version": "1.0.0",
+            "version": args.evaluator_version,
             "digest": digest(
                 {
                     name: (Path(__file__).parent / name).read_text()
@@ -67,7 +82,10 @@ def run(args):
                         "extractor_eval.py",
                         "matching.py",
                         "models.py",
+                        "models_v1_1.py",
                         "scoring.py",
+                        "scoring_v1_1.py",
+                        "versions.py",
                         "text.py",
                     )
                 }
@@ -258,11 +276,17 @@ def main(argv=None):
     execute.add_argument("--repetitions", type=int, default=1)
     execute.add_argument("--timeout", type=float, default=300)
     execute.add_argument("--publish", action="store_true")
+    execute.add_argument(
+        "--evaluator-version", choices=("1.0.0", "1.1.0"), default="1.0.0"
+    )
     execute.add_argument("--experiment", default=STAGE)
     replay = commands.add_parser("replay-case")
     replay.add_argument("--manifest", type=Path, required=True)
     replay.add_argument("--case-id", required=True)
     replay.add_argument("--record", type=Path, required=True)
+    replay.add_argument(
+        "--evaluator-version", choices=("1.0.0", "1.1.0"), default="1.0.0"
+    )
     upload = commands.add_parser("publish")
     upload.add_argument("path", type=Path)
     upload.add_argument("--experiment", default=STAGE)
@@ -295,6 +319,7 @@ def main(argv=None):
             CaseRef.model_validate(refs[0]),
             args.manifest.parent / manifest["case_root"],
             record["artifacts"]["raw-rows.json"],
+            evaluator_version=args.evaluator_version,
         )
         print(result.model_dump_json())
         return 0

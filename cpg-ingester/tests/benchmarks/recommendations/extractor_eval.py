@@ -16,7 +16,9 @@ from prompt_eval.security import traced
 from prompt_eval.storage import PersistenceError
 
 from .dataset import load_case
-from .scoring import LIMITATIONS, ExtractionScore, score
+from .scoring import LIMITATIONS, score
+from .scoring_v1_1 import score_v1_1
+from .versions import parse_score
 
 
 @traced
@@ -31,8 +33,40 @@ def normalize_extractor_rows(case, rows):
 
 
 @traced
-def group_metrics(records):
-    scores = [ExtractionScore.model_validate(r.findings["score"]) for r in records]
+def apply_effective_coverage(metrics, records):
+    """Include failed executions; never pretend an unknown denominator is complete."""
+    prefix = "effective_grading_system_"
+    known = [
+        r
+        for r in records
+        if r.findings.get("expected_count_known", r.usable or r.expected_count > 0)
+    ]
+    expected = sum(r.expected_count for r in known)
+    unknown = len(records) - len(known)
+    for name in (
+        "agreement",
+        "mismatch",
+        "unresolved",
+        "missing_certainty",
+        "comparable",
+    ):
+        metrics.setdefault(prefix + name + "_count", 0)
+    comparable = metrics[prefix + "comparable_count"]
+    metrics[prefix + "coverage_expected_count"] = expected
+    metrics[prefix + "unknown_expected_case_count"] = unknown
+    metrics.pop(prefix + "coverage", None)
+    if expected:
+        if unknown:
+            metrics[prefix + "known_expected_coverage"] = comparable / expected
+        else:
+            metrics[prefix + "coverage"] = comparable / expected
+
+
+@traced
+def group_metrics(records, *, evaluator_version=None):
+    scores = [parse_score(r.findings["score"]) for r in records if r.usable]
+    if len({s.schema_version for s in scores}) > 1:
+        raise ValueError("Cannot aggregate mixed score schema versions")
     result = {
         "expected_count": sum(r.expected_count for r in records),
         "produced_count": sum(r.produced_count for r in records),
@@ -50,6 +84,8 @@ def group_metrics(records):
         or key in ("missed_recommendations", "extra_recommendations")
     } - {"expected_count", "produced_count"}:
         result[name] = sum(s.metrics.get(name, 0) for s in scores)
+    if evaluator_version == "1.1.0" or any(s.schema_version == "1.1.0" for s in scores):
+        apply_effective_coverage(result, records)
     return result
 
 
@@ -142,6 +178,9 @@ class ExtractorAdapter:
         self, stage, model: ModelSpec, *, require_reviewed: bool, provider_factory=None
     ):
         self.stage, self.model = stage, model
+        self.evaluator_version = stage.evaluator.version
+        if self.evaluator_version not in ("1.0.0", "1.1.0"):
+            raise ValueError("Unsupported recommendation evaluator version")
         if set(stage.parameters) != {"case_root", "timeout_seconds"}:
             raise ValueError(
                 "Stage parameters require only case_root and timeout_seconds"
@@ -189,6 +228,8 @@ class ExtractorAdapter:
                 ref, self.case_root, require_reviewed=self.require_reviewed
             )
             expected = len(case.golden.recommendations)
+            if case.schema_version == "1.1.0" and self.evaluator_version == "1.0.0":
+                raise ValueError("Case schema 1.1.0 requires evaluator version 1.1.0")
             if any(
                 os.environ.get(k, "").lower() in ("true", "1")
                 for k in ("LANGCHAIN_TRACING_V2", "LANGSMITH_TRACING")
@@ -222,7 +263,8 @@ class ExtractorAdapter:
                 )
             # Score outside suppressed node tracing to emit a safe transformation span.
             normalized = normalize_extractor_rows(case, wrapped.rows)
-            scored = score(case, normalized)
+            scorer = score_v1_1 if self.evaluator_version == "1.1.0" else score
+            scored = scorer(case, normalized)
             errors = tuple(capture.errors)
             return CaseResult(
                 case_id=ref.case_id,
@@ -271,6 +313,13 @@ class ExtractorAdapter:
                 produced_count=produced,
                 accounted_count=produced,
                 accounting_known=rows is not None,
+                findings={
+                    "corpus": ref.corpus,
+                    "source_cpg": case.source_cpg if case is not None else None,
+                    "expected_count_known": case is not None,
+                }
+                if self.evaluator_version == "1.1.0"
+                else {},
                 errors=(error,),
                 artifacts=artifacts,
                 known_limitations=LIMITATIONS,
@@ -281,9 +330,10 @@ class ExtractorAdapter:
         if not record.usable:
             return bool(record.errors)
         try:
-            value = ExtractionScore.model_validate(record.findings["score"])
+            value = parse_score(record.findings["score"])
             return (
-                record.accounting_known
+                value.schema_version == self.evaluator_version
+                and record.accounting_known
                 and record.produced_count == record.accounted_count
                 and (
                     record.expected_count,
@@ -312,7 +362,9 @@ class ExtractorAdapter:
             "produced_count": sum(r.produced_count for r in records),
             "accounted_count": sum(r.accounted_count for r in records),
         }
-        scores = [ExtractionScore.model_validate(r.findings["score"]) for r in usable]
+        scores = [parse_score(r.findings["score"]) for r in usable]
+        if any(s.schema_version != self.evaluator_version for s in scores):
+            raise ValueError("Score schema version differs from evaluator version")
         ratio_names = {name for s in scores for name in s.ratios}
         for name in ratio_names:
             numerator = sum(s.ratios[name][0] for s in scores)
@@ -327,6 +379,8 @@ class ExtractorAdapter:
             or key in ("missed_recommendations", "extra_recommendations")
         } - {"expected_count", "produced_count"}:
             metrics[key] = sum(s.metrics.get(key, 0) for s in scores)
+        if self.evaluator_version == "1.1.0":
+            apply_effective_coverage(metrics, records)
         macro, by_corpus, by_cpg = {}, {}, {}
         for name in ratio_names:
             values = [s.metrics[name] for s in scores if name in s.metrics]
@@ -351,12 +405,23 @@ class ExtractorAdapter:
             summary["expected_count"] += record.expected_count
             summary["produced_count"] += record.produced_count
             summary["matched_count"] += record.metrics["matched_count"]
+        grouped_records = records if self.evaluator_version == "1.1.0" else usable
         for field, grouping in (("corpus", by_corpus), ("source_cpg", by_cpg)):
-            for key in {r.findings[field] for r in usable}:
-                selected = [r for r in usable if r.findings[field] == key]
-                grouping.setdefault(key, {"case_count": len(selected)})["metrics"] = (
-                    group_metrics(selected)
+            for key in {r.findings.get(field) for r in grouped_records} - {None}:
+                selected = [r for r in grouped_records if r.findings.get(field) == key]
+                group = grouping.setdefault(key, {})
+                group["case_count"] = len(selected)
+                group["metrics"] = group_metrics(
+                    selected, evaluator_version=self.evaluator_version
                 )
+                if self.evaluator_version == "1.1.0":
+                    group.update(
+                        expected_count=sum(r.expected_count for r in selected),
+                        produced_count=sum(r.produced_count for r in selected),
+                        matched_count=sum(
+                            r.metrics.get("matched_count", 0) for r in selected
+                        ),
+                    )
         return StageSummary(
             metrics=metrics,
             findings={
@@ -364,6 +429,17 @@ class ExtractorAdapter:
                 "by_corpus": by_corpus,
                 "by_cpg": by_cpg,
                 "excluded_cases": [r.case_id for r in records if not r.usable],
+                **(
+                    {
+                        "ungrouped_cpg_cases": [
+                            r.case_id
+                            for r in records
+                            if r.findings.get("source_cpg") is None
+                        ]
+                    }
+                    if self.evaluator_version == "1.1.0"
+                    else {}
+                ),
             },
             known_limitations=LIMITATIONS,
         )

@@ -18,6 +18,18 @@ from prompt_eval.storage import LocalStore
 from rec_eval_fixtures import example_case, write_case
 
 
+def evaluator_config():
+    config = example_config()
+    stage = config.stages[0].model_copy(
+        update={
+            "evaluator": config.stages[0].evaluator.model_copy(
+                update={"version": "1.0.0"}
+            )
+        }
+    )
+    return config.model_copy(update={"stages": (stage,)})
+
+
 @dataclass
 class Reply:
     content: object
@@ -45,7 +57,7 @@ def setup_adapter(tmp_path, response=None):
     from benchmarks.recommendations.extractor_eval import ExtractorAdapter
 
     data, ref = write_case(tmp_path / "cases")
-    config = example_config()
+    config = evaluator_config()
     stage = config.stages[0].model_copy(
         update={
             "parameters": {"case_root": str(tmp_path / "cases"), "timeout_seconds": 10}
@@ -140,7 +152,7 @@ def test_timeout_and_digest_failure(tmp_path):
 def test_factory_has_no_case_or_provider_io_and_rejects_reviewer(tmp_path):
     from benchmarks.recommendations.run_benchmark import adapters, bind_config
 
-    cfg = example_config()
+    cfg = evaluator_config()
     stage = cfg.stages[0].model_copy(
         update={
             "parameters": {"case_root": str(tmp_path / "absent"), "timeout_seconds": 10}
@@ -167,7 +179,7 @@ def test_rejected_record_cannot_validate_as_clean(tmp_path):
 
 def test_shared_runner_receipt_and_aggregate(tmp_path):
     adapter, ref, _, store = setup_adapter(tmp_path)
-    cfg = example_config().model_copy(
+    cfg = evaluator_config().model_copy(
         update={
             "stages": (adapter.stage,),
             "cases": (ref,),
@@ -213,7 +225,7 @@ def test_official_local_run_stops_before_provider(tmp_path):
     from prompt_eval.runner import RunFailed
 
     adapter, ref, _, store = setup_adapter(tmp_path)
-    cfg = example_config().model_copy(
+    cfg = evaluator_config().model_copy(
         update={"stages": (adapter.stage,), "cases": (ref,), "variant": "baseline"}
     )
     with pytest.raises(RunFailed, match="RHOAI"):
@@ -262,7 +274,7 @@ def test_module_entry_point_reaches_shared_preflight(tmp_path):
     import subprocess
     import sys
 
-    config = example_config()
+    config = evaluator_config()
     stage = config.stages[0].model_copy(
         update={
             "parameters": {"case_root": str(tmp_path / "absent"), "timeout_seconds": 10}

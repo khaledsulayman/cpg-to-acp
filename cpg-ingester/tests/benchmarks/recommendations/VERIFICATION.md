@@ -72,3 +72,21 @@ All are model-cache/offline failures outside the new evaluator:
 - `test_structure_analyzer.py::TestStructureAnalyzerWithMockedLLM::test_extracts_sections_from_real_docling`
 - `test_structure_analyzer.py::TestStructureAnalyzerWithMockedLLM::test_with_mocked_llm`
 - `test_structure_analyzer.py::TestStructureAnalyzerWithMockedLLM::test_abbreviation_extraction_on_real_content`
+
+
+## 2026-12-02 frozen-case compatibility
+
+The thin command now selects evaluator 1.0.0 or 1.1.0 explicitly. The port keeps
+the historical strict scorer unchanged and retains effective grading diagnostics
+with failed/unknown-denominator coverage. Numeric pair-score ratios survive
+persistence; credential-like strings remain redacted. No production code changes.
+
+- 85 focused evaluator tests passed, including 1.0/1.1 saved-score replay,
+  source-evidence checks, timeout denominators, version rejection and safe traces.
+- 73 shared prompt-evaluation tests passed, including numeric-ratio redaction
+  boundaries. Run these suites in separate processes: the shared suite globally
+  disables trace sampling, while the evaluator suite explicitly tests traces.
+- The existing MLflow/SQLAlchemy deprecation warning remains. No live provider
+  calls or current RHOAI publication were used for this compatibility check.
+
+The frozen real-CPG corpus and historical replay evidence are a separate layer.

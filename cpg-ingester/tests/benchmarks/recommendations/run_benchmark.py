@@ -9,7 +9,9 @@ from prompt_eval.security import Redactor, canonical_bytes, traced
 from .config_binding import bind_config, configuration
 from .extractor_eval import ExtractorAdapter
 from .models import EvaluationCase
+from .models_v1_1 import EvaluationCaseV1_1
 from .scoring import ExtractionScore
+from .scoring_v1_1 import ExtractionScoreV1_1
 
 FACTORY = "benchmarks.recommendations.run_benchmark:adapters"
 
@@ -38,8 +40,14 @@ def main(argv=None):
     if args_list and args_list[0] == "schema":
         parser = argparse.ArgumentParser()
         parser.add_argument("--model", choices=("case", "score"), required=True)
+        parser.add_argument("--version", choices=("1.0.0", "1.1.0"), default="1.0.0")
         args = parser.parse_args(args_list[1:])
-        model = EvaluationCase if args.model == "case" else ExtractionScore
+        model = {
+            ("case", "1.0.0"): EvaluationCase,
+            ("case", "1.1.0"): EvaluationCaseV1_1,
+            ("score", "1.0.0"): ExtractionScore,
+            ("score", "1.1.0"): ExtractionScoreV1_1,
+        }[(args.model, args.version)]
         print(canonical_bytes(model.model_json_schema()).decode())
         return 0
     args = cli.parser().parse_args(args_list)
