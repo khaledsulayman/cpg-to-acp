@@ -17,12 +17,12 @@
     "recommendations": {
       "path": "recommendations.json",
       "local": true,
-      "sha256": "06c9c33f01bec3837665cb36f43b3e44d723935a144b9f5bb0537a6655d88a48"
+      "sha256": "99438dab4a1238c056a3e095e6ec1e582c47c6029e2df5fc528ef6ef76036991"
     },
     "rubric": {
       "path": "rubric.md",
       "local": true,
-      "sha256": "093dfbe629da6dc54872da3e5c23edad6ff728ce891949565c394bdffc3e393f"
+      "sha256": "84eacc91d05a06df50a7f24ec13b0354290ba5b6ed72af9648b52e5b576a01ff"
     }
   }
 }

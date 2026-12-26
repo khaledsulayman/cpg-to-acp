@@ -15,11 +15,17 @@ These 15 drafts plus the original ATP III case give 16 cases. Keep the original 
 
 Public drafts are visible to prompt authors. Confirm exposure independently before sealing, exclude exposed cases from blinded claims and never select prompts using holdout results. Freeze the prompt, model, configuration and rubrics before evaluating the reserved cases.
 
+## NICE usage and cross-benchmark split
+
+As in [DMN PR #224](https://github.com/samschifman/carewright/pull/224), reserve NG136 across both benchmarks. Keep its fixtures and results out of prompt development. The DMN benchmark also reserves NG3.
+
+All ten NICE cases are limited to offline fixture checks pending licensing review. Split labels describe future evaluation roles only. Obtain applicable permission before any AI use, including prompt tuning, generation or model judging. See [NICE terms §18](https://www.nice.org.uk/terms-and-conditions). The checker validates local paraphrases and metadata without retrieving publisher text. These drafts are outside the live runner. Any future runner integration must exclude NICE cases until cleared.
+
 ## Source register
 
 - [NICE NG219 (2022)](https://www.nice.org.uk/guidance/ng219/chapter/Recommendations), 1.1.7 and 1.5.5–7, 1.5.15.
 - [NICE NG226 (2022)](https://www.nice.org.uk/guidance/ng226/chapter/Recommendations), 1.1.1–2 and 1.3.1–3.
-- [NICE NG203 (2021)](https://www.nice.org.uk/guidance/ng203/chapter/Recommendations), 1.1.12–13 and 1.3.6.
+- [NICE NG203 (2021)](https://www.nice.org.uk/guidance/ng203/chapter/Recommendations), 1.1.8, 1.1.12–13 and 1.3.4.
 - [NICE NG136 (2019, postural guidance amended 2023)](https://www.nice.org.uk/guidance/ng136/chapter/recommendations), 1.1.5–6.
 
 The linked sections in each rubric identify the frozen paraphrases. External publications are linked by edition and locator. Local hashes cover the actual inputs, not mutable web pages.
