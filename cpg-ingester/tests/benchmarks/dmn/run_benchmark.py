@@ -102,13 +102,19 @@ def main(suite: str, corpus: str, prompt_rev: str, no_compile: bool, skip_real_c
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     config = _load_config()
     manifest = yaml.safe_load((BENCH_DIR / config["corpus_manifest"]).read_text())
+    names = _expand_corpora(corpus, config)
+    for name in names:
+        if manifest["corpora"][name].get("replay_only"):
+            raise click.UsageError(
+                f"{name} is restricted to fixed DMN replay pending licensing review. "
+                "Use replay_goldens.py."
+            )
     llm_config = _llm_config()
     holdout = set(config.get("reviewer_holdout_classes", []))
     report_dir = (INGESTER_ROOT / config["report_dir"]).resolve()
     report_dir.mkdir(parents=True, exist_ok=True)
 
     _configure_mlflow(config)
-    names = _expand_corpora(corpus, config)
     if corpus != "all":
         report, _creator_records, _reviewer_cases = _run_corpus(
             suite, names[0], prompt_rev, no_compile, skip_real_corpora,

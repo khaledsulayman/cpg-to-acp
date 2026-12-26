@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import yaml
+from click.testing import CliRunner
 
 # The DMN benchmark is a non-package folder under tests/benchmarks/dmn (mirrors
 # tests/benchmarks/parsing); put it on sys.path so its modules import by bare name.
@@ -198,12 +199,25 @@ class TestCorpusManifest:
     def test_manifest_loads_and_paths_exist(self):
         manifest = yaml.safe_load((_BENCH / "corpus.yaml").read_text())
         for corpus in manifest["corpora"].values():
-            assert (INGESTER_ROOT / corpus["source_cpg"]).exists()
+            if corpus.get("replay_only"):
+                assert "source_cpg" not in corpus
+                for field in ("publisher_html_sha256", "archived_excerpt_sha256"):
+                    assert re.fullmatch(r"[0-9a-f]{64}", corpus[field])
+            else:
+                assert (INGESTER_ROOT / corpus["source_cpg"]).exists()
             assert corpus["decisions"]
             for dec in corpus["decisions"]:
                 assert (INGESTER_ROOT / dec["golden"]).exists()
                 assert dec["representative_inputs"]
                 assert all(input_spec.get("description") for input_spec in dec["inputs"])
+
+    def test_nice_replay_only_before_model_setup(self):
+        with patch.object(rb, "_llm_config") as setup:
+            for key in ("ng136", "ng3"):
+                result = CliRunner().invoke(rb.main, ["--corpus", key])
+                assert result.exit_code == 2
+                assert "restricted to fixed DMN replay" in result.output
+            setup.assert_not_called()
 
     def test_source_line_ranges_narrow_broad_sections(self):
         markdown = "one\ntwo\nthree\nfour"
